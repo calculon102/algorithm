@@ -50,7 +50,7 @@ class Dijkstra
      *
      * @param string[] $exclude A list of nodes to exclude - for calculating next-shortest paths.
      *
-     * @return void
+     * @return string The node that was processed.
      */
     protected function processNextNodeInQueue(array $exclude)
     {
@@ -73,6 +73,8 @@ class Dijkstra
             }
         }
         unset($this->queue[$closest]);
+
+        return $closest;
     }
 
     /**
@@ -86,6 +88,11 @@ class Dijkstra
     {
         $paths = array(array($target));
 
+        // Cap to prevent exponential explosion from equal-cost paths.
+        // In genealogy graphs, double descent can create 2^N equal-length
+        // paths between distant relatives. 100 is safe for display purposes.
+        $maxPaths = 100;
+
         for ($key = 0; isset($paths[$key]); ++$key) {
             $path = $paths[$key];
 
@@ -94,6 +101,11 @@ class Dijkstra
                     $copy = $path;
                     array_unshift($copy, $previous);
                     $paths[] = $copy;
+
+                    // Stop expanding once we have enough paths
+                    if (count($paths) > $maxPaths) {
+                        break 2;
+                    }
                 }
                 unset($paths[$key]);
             }
@@ -105,13 +117,14 @@ class Dijkstra
     /**
      * Calculate the shortest path through a a graph, from $source to $target.
      *
-     * @param string   $source  The starting node
-     * @param string   $target  The ending node
-     * @param string[] $exclude A list of nodes to exclude - for calculating next-shortest paths.
+     * @param string       $source   The starting node
+     * @param string       $target   The ending node
+     * @param string[]     $exclude  A list of nodes to exclude - for calculating next-shortest paths.
+     * @param integer|null $maxNodes The maximum number of nodes to process from the queue.
      *
      * @return string[][] Zero or more shortest paths, each represented by a list of nodes
      */
-    public function shortestPaths($source, $target, array $exclude = array())
+    public function shortestPaths($source, $target, array $exclude = array(), $maxNodes = null)
     {
         // The shortest distance to all nodes starts with infinity...
         $this->distance = array_fill_keys(array_keys($this->graph), INF);
@@ -123,8 +136,18 @@ class Dijkstra
 
         // Process all nodes in order
         $this->queue = array($source => 0);
+        $nodeCount = 0;
         while (!empty($this->queue)) {
-            $this->processNextNodeInQueue($exclude);
+            if ($maxNodes !== null && $nodeCount >= $maxNodes) {
+                break;
+            }
+
+            $closest = $this->processNextNodeInQueue($exclude);
+            $nodeCount++;
+
+            if ($closest === $target) {
+                break;
+            }
         }
 
         if ($source === $target) {

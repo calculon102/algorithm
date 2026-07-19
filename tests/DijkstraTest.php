@@ -135,4 +135,100 @@ class DijkstraTest extends BaseTestCase
         $this->assertSame(array(array('E', 'D', 'B', 'F')), $dijkstra->shortestPaths('E', 'F', array('C')));
         $this->assertSame(array(array('F', 'B', 'D', 'E')), $dijkstra->shortestPaths('F', 'E', array('C')));
     }
+
+    /**
+     * Test the maximum paths cap prevents exponential explosion.
+     * A graph with 200 equal-cost parallel paths should be capped.
+     *
+     * @return void
+     *
+     * @covers \Fisharebest\Algorithm\Dijkstra
+     */
+    public function testMaxPathsCap()
+    {
+        $graph = array('S' => array(), 'T' => array());
+        for ($i = 1; $i <= 200; $i++) {
+            $graph['S']['M' . $i] = 1;
+            $graph['M' . $i] = array('T' => 1);
+        }
+
+        $dijkstra = new Dijkstra($graph);
+        $paths = $dijkstra->shortestPaths('S', 'T');
+
+        $this->assertLessThanOrEqual(101, count($paths));
+        $this->assertGreaterThan(0, count($paths));
+    }
+
+    /**
+     * Test that the algorithm terminates early when the target node is dequeued.
+     * Build a graph where the target is adjacent to the source, but there is
+     * also a long chain of other nodes. Early termination prevents processing
+     * the entire graph.
+     *
+     * @return void
+     *
+     * @covers \Fisharebest\Algorithm\Dijkstra
+     */
+    public function testEarlyTermination()
+    {
+        $graph = array(
+            'S'  => array('T' => 1, 'N1' => 1),
+            'T'  => array(),
+        );
+        for ($i = 1; $i < 100; $i++) {
+            $graph['N' . $i] = array('N' . ($i + 1) => 1);
+        }
+        $graph['N100'] = array();
+
+        $dijkstra = new DijkstraEarlyTerminationTest($graph);
+        $paths = $dijkstra->shortestPaths('S', 'T');
+
+        $this->assertSame(array(array('S', 'T')), $paths);
+        $this->assertLessThanOrEqual(2, $dijkstra->processedCount);
+    }
+
+    /**
+     * Test the optional maxNodes argument that limits how many nodes are
+     * processed from the queue.
+     *
+     * @return void
+     *
+     * @covers \Fisharebest\Algorithm\Dijkstra
+     */
+    public function testMaxNodes()
+    {
+        $dijkstra = new Dijkstra($this->graph1);
+
+        // With maxNodes=2, the target C is reachable from A within the limit
+        // A->B->C takes 2 steps after the source
+        $this->assertSame(
+            array(array('A', 'B', 'C')),
+            $dijkstra->shortestPaths('A', 'C', array(), 3)
+        );
+
+        // With maxNodes=1, not enough to find a path from A to E
+        $this->assertSame(
+            array(),
+            $dijkstra->shortestPaths('A', 'E', array(), 1)
+        );
+
+        // maxNodes=null (default) should process all nodes
+        $this->assertSame(
+            array(array('A', 'B', 'D', 'E')),
+            $dijkstra->shortestPaths('A', 'E')
+        );
+    }
+}
+
+class DijkstraEarlyTerminationTest extends Dijkstra
+{
+    public $processedCount = 0;
+
+    protected function processNextNodeInQueue(array $exclude)
+    {
+        $closest = parent::processNextNodeInQueue($exclude);
+        $this->processedCount++;
+
+        return $closest;
+    }
 }
